@@ -1,0 +1,1039 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NeuralRead — Text Manipulation Analyzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+  /* ── CONFIG ─────────────────────────────────────────────────────── */
+  :root {
+    --bg:       #090b0e;
+    --surface:  #0f1318;
+    --panel:    #141920;
+    --border:   #1e2730;
+    --border2:  #2a3540;
+    --text:     #c8d4dc;
+    --muted:    #4a6070;
+    --accent:   #00e5a0;
+    --accent2:  #00b8ff;
+    --warn:     #ff6b35;
+    --danger:   #ff3355;
+    --mono:     'Space Mono', monospace;
+    --sans:     'Syne', sans-serif;
+    --radius:   6px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.6;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* scanline texture */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* ── LAYOUT ──────────────────────────────────────────────────────── */
+  .shell {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 40px 24px 80px;
+  }
+
+  /* ── HEADER ──────────────────────────────────────────────────────── */
+  header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    margin-bottom: 52px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 24px;
+  }
+  .logo {
+    font-family: var(--sans);
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    color: #fff;
+  }
+  .logo span { color: var(--accent); }
+  .tagline {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 4px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .status-pill {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 20px;
+    margin-top: 4px;
+  }
+
+  /* ── KEYS PANEL ─────────────────────────────────────────────────── */
+  .keys-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px 24px;
+    margin-bottom: 28px;
+  }
+  .keys-panel summary {
+    cursor: pointer;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .keys-panel summary::before {
+    content: '▶';
+    font-size: 8px;
+    transition: transform 0.2s;
+  }
+  .keys-panel[open] summary::before { transform: rotate(90deg); }
+  .keys-panel summary::-webkit-details-marker { display: none; }
+
+  .keys-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-top: 20px;
+  }
+  @media (max-width: 600px) { .keys-grid { grid-template-columns: 1fr; } }
+
+  .key-field label {
+    display: block;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .key-field input {
+    width: 100%;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .key-field input:focus { border-color: var(--accent2); }
+  .key-field input::placeholder { color: var(--muted); }
+
+  .hf-note {
+    margin-top: 14px;
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.7;
+    border-top: 1px solid var(--border);
+    padding-top: 14px;
+  }
+  .hf-note a { color: var(--accent2); text-decoration: none; }
+  .hf-note a:hover { text-decoration: underline; }
+
+  /* ── INPUT ZONE ─────────────────────────────────────────────────── */
+  .input-zone {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0;
+    margin-bottom: 20px;
+    overflow: hidden;
+    transition: border-color 0.2s;
+  }
+  .input-zone:focus-within { border-color: var(--border2); }
+
+  .input-label {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    padding: 14px 20px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  #charcount { color: var(--muted); }
+
+  textarea {
+    display: block;
+    width: 100%;
+    min-height: 160px;
+    background: transparent;
+    border: none;
+    outline: none;
+    resize: vertical;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.8;
+    padding: 12px 20px 20px;
+  }
+  textarea::placeholder { color: var(--muted); }
+
+  /* ── ANALYZE BUTTON ─────────────────────────────────────────────── */
+  .analyze-btn {
+    width: 100%;
+    padding: 16px;
+    background: var(--accent);
+    color: #000;
+    border: none;
+    border-radius: var(--radius);
+    font-family: var(--sans);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    transition: opacity 0.15s, transform 0.1s;
+    margin-bottom: 40px;
+  }
+  .analyze-btn:hover { opacity: 0.88; }
+  .analyze-btn:active { transform: scale(0.995); }
+  .analyze-btn:disabled {
+    background: var(--border2);
+    color: var(--muted);
+    cursor: not-allowed;
+    transform: none;
+    opacity: 1;
+  }
+
+  /* ── PROGRESS ────────────────────────────────────────────────────── */
+  .progress-bar-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    height: 3px;
+    overflow: hidden;
+    margin-bottom: 40px;
+    display: none;
+  }
+  .progress-bar-wrap.active { display: block; }
+  .progress-bar {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent2), var(--accent));
+    border-radius: var(--radius);
+    width: 0%;
+    transition: width 0.4s ease;
+  }
+
+  .progress-status {
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    text-align: center;
+    margin-top: -32px;
+    margin-bottom: 40px;
+    display: none;
+  }
+  .progress-status.active { display: block; }
+  .blink { animation: blink 1s step-end infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+  /* ── RESULTS ─────────────────────────────────────────────────────── */
+  #results { display: none; }
+  #results.visible { display: block; }
+
+  .results-header {
+    font-size: 10px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 24px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .results-header::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  /* ── SCORE GAUGE ─────────────────────────────────────────────────── */
+  .gauge-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  @media (max-width: 600px) { .gauge-row { grid-template-columns: 1fr; } }
+
+  .gauge-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    text-align: center;
+  }
+  .gauge-label {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 16px;
+  }
+  .gauge-svg { display: block; margin: 0 auto 12px; }
+  .gauge-value {
+    font-family: var(--sans);
+    font-size: 42px;
+    font-weight: 800;
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+  .gauge-descriptor {
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    font-weight: 700;
+  }
+
+  /* hemisphere card */
+  .hemi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+  }
+  .hemi-label {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .hemi-value {
+    font-family: var(--sans);
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--accent2);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .hemi-note { font-size: 11px; color: var(--muted); text-align: center; line-height: 1.6; }
+
+  /* ── ROI BARS ────────────────────────────────────────────────────── */
+  .roi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-bottom: 20px;
+  }
+  .roi-card-title {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 20px;
+  }
+  .roi-row {
+    display: grid;
+    grid-template-columns: 160px 1fr 40px;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .roi-name {
+    font-size: 11px;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .roi-name small {
+    display: block;
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.4;
+    white-space: normal;
+  }
+  .roi-track {
+    background: var(--panel);
+    border-radius: 2px;
+    height: 8px;
+    overflow: hidden;
+  }
+  .roi-fill {
+    height: 100%;
+    border-radius: 2px;
+    width: 0%;
+    transition: width 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .roi-pct {
+    font-size: 12px;
+    color: var(--text);
+    text-align: right;
+    font-weight: 700;
+  }
+
+  /* ── TIMELINE ────────────────────────────────────────────────────── */
+  .timeline-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-bottom: 20px;
+  }
+  .timeline-label {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 16px;
+  }
+  #timeline-canvas {
+    display: block;
+    width: 100%;
+    height: 80px;
+  }
+
+  /* ── ANALYSIS TEXT ───────────────────────────────────────────────── */
+  .analysis-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+  }
+  .analysis-card-title {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .claude-badge {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 2px 8px;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+  }
+  .analysis-text {
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.9;
+    color: var(--text);
+    white-space: pre-wrap;
+  }
+  .analysis-text .cursor {
+    display: inline-block;
+    width: 2px;
+    height: 14px;
+    background: var(--accent);
+    vertical-align: middle;
+    animation: blink 0.8s step-end infinite;
+  }
+
+  /* ── CAVEAT BOX ──────────────────────────────────────────────────── */
+  .caveat {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--muted);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    margin-bottom: 20px;
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.8;
+  }
+
+  /* ── ERROR ───────────────────────────────────────────────────────── */
+  .error-box {
+    background: rgba(255,51,85,0.06);
+    border: 1px solid rgba(255,51,85,0.25);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    color: #ff8899;
+    font-size: 12px;
+    line-height: 1.7;
+    display: none;
+    margin-bottom: 20px;
+  }
+  .error-box.visible { display: block; }
+
+  /* ── FOOTER ──────────────────────────────────────────────────────── */
+  footer {
+    margin-top: 60px;
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.8;
+    text-align: center;
+  }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- HEADER -->
+  <header>
+    <div>
+      <div class="logo">Neural<span>Read</span></div>
+      <div class="tagline">Predicted brain response · Manipulation analysis</div>
+    </div>
+    <div class="status-pill" id="model-status">⬤ &nbsp;Model standby</div>
+  </header>
+
+  <!-- KEYS -->
+  <details class="keys-panel" id="keys-details">
+    <summary>API configuration</summary>
+    <div class="keys-grid">
+      <div class="key-field">
+        <label>Anthropic API key</label>
+        <input type="password" id="anthropic-key" placeholder="sk-ant-..." autocomplete="off"/>
+      </div>
+      <div class="key-field">
+        <label>HuggingFace token (optional)</label>
+        <input type="password" id="hf-token" placeholder="hf_..." autocomplete="off"/>
+      </div>
+    </div>
+    <div class="hf-note">
+      The TRIBE v2 backend runs on a community HuggingFace Space (<a href="https://huggingface.co/spaces/janrudolph/tribe-v2-api" target="_blank">janrudolph/tribe-v2-api</a>). Your HF token is only needed if that Space requires authentication. The Anthropic key is required for the written interpretation.<br><br>
+      <strong>Keys are stored only in memory — never sent anywhere except the respective APIs.</strong>
+    </div>
+  </details>
+
+  <!-- INPUT -->
+  <div class="input-zone">
+    <div class="input-label">
+      <span>Text to analyze</span>
+      <span id="charcount">0 chars</span>
+    </div>
+    <textarea id="text-input" placeholder="Paste any text here — an ad, a political speech, a news headline, a social media post — and NeuralRead will predict the brain regions it activates and identify the emotional engineering tactics it uses..." maxlength="5000"></textarea>
+  </div>
+
+  <button class="analyze-btn" id="analyze-btn" onclick="runAnalysis()">
+    Analyze text
+  </button>
+
+  <!-- PROGRESS -->
+  <div class="progress-bar-wrap" id="progress-wrap">
+    <div class="progress-bar" id="progress-bar"></div>
+  </div>
+  <div class="progress-status" id="progress-status">
+    <span id="status-text">Initializing</span><span class="blink"> _</span>
+  </div>
+
+  <!-- ERROR -->
+  <div class="error-box" id="error-box"></div>
+
+  <!-- RESULTS -->
+  <div id="results">
+
+    <div class="results-header">Scan results</div>
+
+    <!-- GAUGE ROW -->
+    <div class="gauge-row">
+      <div class="gauge-card">
+        <div class="gauge-label">Manipulation index</div>
+        <svg class="gauge-svg" width="160" height="90" viewBox="0 0 160 90">
+          <path d="M14 80 A66 66 0 0 1 146 80" fill="none" stroke="#1e2730" stroke-width="10" stroke-linecap="round"/>
+          <path id="gauge-arc" d="M14 80 A66 66 0 0 1 146 80" fill="none" stroke="#00e5a0" stroke-width="10" stroke-linecap="round"
+            stroke-dasharray="207" stroke-dashoffset="207" style="transition: stroke-dashoffset 1.2s cubic-bezier(0.16,1,0.3,1), stroke 0.4s;"/>
+          <circle id="gauge-needle" cx="80" cy="80" r="4" fill="#fff" opacity="0"/>
+        </svg>
+        <div class="gauge-value" id="manip-score">—</div>
+        <div class="gauge-descriptor" id="manip-label" style="color: var(--muted);">—</div>
+      </div>
+
+      <div class="hemi-card">
+        <div class="hemi-label">Dominant hemisphere</div>
+        <div class="hemi-value" id="hemi-value">—</div>
+        <div class="hemi-note" id="hemi-note">—</div>
+        <div style="margin-top:16px; width:100%;">
+          <div class="gauge-label">Word count / timesteps</div>
+          <div style="font-family:var(--sans); font-size:18px; font-weight:700; text-align:center;" id="word-info">—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ROI BARS -->
+    <div class="roi-card">
+      <div class="roi-card-title">Predicted brain region activation (TRIBE v2 · fsaverage5 cortical mesh)</div>
+
+      <div class="roi-row">
+        <div class="roi-name">Emotional valence<small>Amygdala / limbic system</small></div>
+        <div class="roi-track"><div class="roi-fill" id="bar-emotion" style="background: #ff6b35;"></div></div>
+        <div class="roi-pct" id="pct-emotion">—</div>
+      </div>
+      <div class="roi-row">
+        <div class="roi-name">Attention capture<small>Frontal / parietal</small></div>
+        <div class="roi-track"><div class="roi-fill" id="bar-attention" style="background: #00e5a0;"></div></div>
+        <div class="roi-pct" id="pct-attention">—</div>
+      </div>
+      <div class="roi-row">
+        <div class="roi-name">Language processing<small>Broca / Wernicke areas</small></div>
+        <div class="roi-track"><div class="roi-fill" id="bar-language" style="background: #00b8ff;"></div></div>
+        <div class="roi-pct" id="pct-language">—</div>
+      </div>
+      <div class="roi-row">
+        <div class="roi-name">Visual imagery<small>Occipital / V4 cortex</small></div>
+        <div class="roi-track"><div class="roi-fill" id="bar-visual" style="background: #c084fc;"></div></div>
+        <div class="roi-pct" id="pct-visual">—</div>
+      </div>
+      <div class="roi-row">
+        <div class="roi-name">Default mode network<small>Self-referential thought</small></div>
+        <div class="roi-track"><div class="roi-fill" id="bar-dmn" style="background: #facc15;"></div></div>
+        <div class="roi-pct" id="pct-dmn">—</div>
+      </div>
+    </div>
+
+    <!-- TIMELINE -->
+    <div class="timeline-card">
+      <div class="timeline-label">Neural activation over reading time</div>
+      <canvas id="timeline-canvas"></canvas>
+    </div>
+
+    <!-- CLAUDE ANALYSIS -->
+    <div class="analysis-card">
+      <div class="analysis-card-title">
+        Manipulation analysis
+        <span class="claude-badge">Claude</span>
+      </div>
+      <div class="analysis-text" id="analysis-text"></div>
+    </div>
+
+    <!-- CAVEAT -->
+    <div class="caveat">
+      <strong>Methodology note:</strong> TRIBE v2 predicts population-average fMRI responses from a dataset of 720 subjects. ROI activations are derived from vertex ranges on the fsaverage5 cortical mesh and normalized to 0–100 relative to overall engagement. These are probabilistic proxies for neural response, not direct measurements of any individual's brain. The manipulation index is a weighted composite: emotional valence (35%) + attention capture (30%) + default mode engagement (20%) + language processing (10%) + visual imagery (5%). The written interpretation is generated by Claude Sonnet.
+    </div>
+
+  </div><!-- /results -->
+
+  <footer>
+    NeuralRead uses <a href="https://huggingface.co/facebook/tribev2">TRIBE v2</a> (Meta, CC-BY-NC-4.0) via community HuggingFace Space, and Claude Sonnet for interpretation.<br>
+    For research and critical literacy purposes only.
+  </footer>
+
+</div><!-- /shell -->
+
+<script>
+// ── CONFIG ──────────────────────────────────────────────────────────────
+const HF_API = 'https://janrudolph-tribe-v2-api.hf.space';
+const ANTHROPIC_API = 'https://api.anthropic.com/v1/messages';
+
+// ── CHAR COUNT ───────────────────────────────────────────────────────────
+const textarea = document.getElementById('text-input');
+const charcount = document.getElementById('charcount');
+textarea.addEventListener('input', () => {
+  charcount.textContent = textarea.value.length + ' chars';
+});
+
+// ── HELPERS ──────────────────────────────────────────────────────────────
+function setProgress(pct, label) {
+  document.getElementById('progress-wrap').classList.add('active');
+  document.getElementById('progress-status').classList.add('active');
+  document.getElementById('progress-bar').style.width = pct + '%';
+  document.getElementById('status-text').textContent = label;
+}
+
+function hideProgress() {
+  document.getElementById('progress-wrap').classList.remove('active');
+  document.getElementById('progress-status').classList.remove('active');
+}
+
+function showError(msg) {
+  const box = document.getElementById('error-box');
+  box.textContent = '⚠ ' + msg;
+  box.classList.add('visible');
+}
+
+function clearError() {
+  document.getElementById('error-box').classList.remove('visible');
+}
+
+function setBtn(disabled, label) {
+  const btn = document.getElementById('analyze-btn');
+  btn.disabled = disabled;
+  btn.textContent = label;
+}
+
+// ── WARMUP ───────────────────────────────────────────────────────────────
+async function warmupModel() {
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    const hfToken = document.getElementById('hf-token').value.trim();
+    if (hfToken) headers['Authorization'] = 'Bearer ' + hfToken;
+    await fetch(HF_API + '/warmup', { method: 'POST', headers });
+    document.getElementById('model-status').textContent = '⬤  Model warming';
+  } catch(e) {
+    // silently fail — warmup is best-effort
+  }
+}
+
+// Poll model status
+async function pollStatus() {
+  try {
+    const headers = {};
+    const hfToken = document.getElementById('hf-token').value.trim();
+    if (hfToken) headers['Authorization'] = 'Bearer ' + hfToken;
+    const r = await fetch(HF_API + '/health', { headers });
+    const d = await r.json();
+    const pill = document.getElementById('model-status');
+    if (d.model_loaded) pill.textContent = '⬤  Model ready';
+    else if (d.model_loading) pill.textContent = '⬤  Model loading';
+    else pill.textContent = '⬤  Model standby';
+  } catch(e) {}
+}
+
+// ── TRIBE v2 CALL ────────────────────────────────────────────────────────
+async function callTribe(text) {
+  const headers = { 'Content-Type': 'application/json' };
+  const hfToken = document.getElementById('hf-token').value.trim();
+  if (hfToken) headers['Authorization'] = 'Bearer ' + hfToken;
+
+  const resp = await fetch(HF_API + '/predict', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ text })
+  });
+
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(err.error || 'TRIBE v2 returned status ' + resp.status + '. The model may still be loading — try again in 30 seconds.');
+  }
+
+  const data = await resp.json();
+  if (data.error) throw new Error(data.error);
+  return data.scores;
+}
+
+// ── CLAUDE CALL ──────────────────────────────────────────────────────────
+async function callClaude(text, scores) {
+  const key = document.getElementById('anthropic-key').value.trim();
+  if (!key) throw new Error('Please enter your Anthropic API key in the configuration panel above.');
+
+  const roiDesc = `
+- Emotional valence (limbic/amygdala proxy): ${scores.emotional_valence}/100
+- Attention capture (frontal/parietal proxy): ${scores.attention_capture}/100
+- Language processing (Broca/Wernicke proxy): ${scores.language_processing}/100
+- Visual imagery (occipital proxy): ${scores.visual_imagery}/100
+- Default mode network (self-referential): ${scores.overall_brain_engagement}/100
+- Composite manipulation index: ${computeManipScore(scores)}/100
+- Dominant hemisphere: ${scores.dominant_hemisphere === 'links' ? 'Left' : 'Right'}
+- Word count: ${scores.word_count}`;
+
+  const prompt = `You are a critical media literacy analyst with expertise in neuroscience and rhetoric. You have been given a piece of text alongside its predicted brain activation profile from TRIBE v2, a Meta AI model that predicts fMRI responses to language.
+
+TEXT TO ANALYZE:
+"""
+${text}
+"""
+
+PREDICTED BRAIN ACTIVATION PROFILE:
+${roiDesc}
+
+Write a clear, direct analysis of how this text is engineered to affect the reader emotionally and cognitively. Structure your response as follows:
+
+EMOTIONAL ENGINEERING TACTICS
+Identify specific manipulation techniques used (e.g. urgency, fear, tribal identity, scarcity, social proof, authority appeals, moral outrage triggers). Be specific about which phrases or constructions execute each tactic.
+
+BRAIN RESPONSE INTERPRETATION
+Explain what the activation profile tells us. Which regions are unusually active? What does that suggest about how this text is designed to bypass rational thinking?
+
+OVERALL ASSESSMENT
+A frank 2-3 sentence verdict on the manipulation intent and sophistication of this text.
+
+Be specific, honest, and direct. Do not hedge excessively. If the text appears benign, say so clearly. Write in plain paragraphs — no bullet points.`;
+
+  const resp = await fetch(ANTHROPIC_API, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': key,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-calls': 'true'
+    },
+    body: JSON.stringify({
+      model: 'claude-sonnet-4-20250514',
+      max_tokens: 1000,
+      messages: [{ role: 'user', content: prompt }]
+    })
+  });
+
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(err.error?.message || 'Claude API error ' + resp.status);
+  }
+
+  const data = await resp.json();
+  return data.content[0].text;
+}
+
+// ── SCORE HELPERS ────────────────────────────────────────────────────────
+function computeManipScore(s) {
+  return Math.round(
+    s.emotional_valence   * 0.35 +
+    s.attention_capture   * 0.30 +
+    s.overall_brain_engagement * 0.20 +
+    s.language_processing * 0.10 +
+    s.visual_imagery      * 0.05
+  );
+}
+
+function scoreColor(v) {
+  if (v < 30) return '#00e5a0';
+  if (v < 50) return '#facc15';
+  if (v < 70) return '#ff6b35';
+  return '#ff3355';
+}
+
+function scoreLabel(v) {
+  if (v < 20) return { text: 'Minimal', color: '#00e5a0' };
+  if (v < 40) return { text: 'Low', color: '#4ade80' };
+  if (v < 55) return { text: 'Moderate', color: '#facc15' };
+  if (v < 70) return { text: 'Elevated', color: '#ff6b35' };
+  if (v < 85) return { text: 'High', color: '#ff6b35' };
+  return { text: 'Extreme', color: '#ff3355' };
+}
+
+// ── RENDER RESULTS ───────────────────────────────────────────────────────
+function renderScores(scores) {
+  const manip = computeManipScore(scores);
+
+  // Gauge
+  const arcLen = 207;
+  const offset = arcLen - (manip / 100) * arcLen;
+  const arc = document.getElementById('gauge-arc');
+  arc.style.strokeDashoffset = offset;
+  arc.style.stroke = scoreColor(manip);
+
+  document.getElementById('manip-score').textContent = manip;
+  document.getElementById('manip-score').style.color = scoreColor(manip);
+  const lbl = scoreLabel(manip);
+  document.getElementById('manip-label').textContent = lbl.text;
+  document.getElementById('manip-label').style.color = lbl.color;
+
+  // Hemisphere
+  const hemiLeft = scores.dominant_hemisphere === 'links';
+  document.getElementById('hemi-value').textContent = hemiLeft ? 'Left' : 'Right';
+  document.getElementById('hemi-note').textContent = hemiLeft
+    ? 'Language-dominant activation — logical framing, verbal reasoning circuits'
+    : 'Emotion-dominant activation — imagery, social, intuitive processing';
+
+  document.getElementById('word-info').textContent =
+    scores.word_count + ' words · ' + scores.n_timesteps + ' TR timesteps';
+
+  // ROI bars — animate after small delay
+  setTimeout(() => {
+    setBar('emotion',   scores.emotional_valence);
+    setBar('attention', scores.attention_capture);
+    setBar('language',  scores.language_processing);
+    setBar('visual',    scores.visual_imagery);
+    setBar('dmn',       scores.overall_brain_engagement);
+  }, 100);
+
+  // Timeline
+  drawTimeline(scores.activation_timeline);
+}
+
+function setBar(id, val) {
+  document.getElementById('bar-' + id).style.width = val + '%';
+  document.getElementById('pct-' + id).textContent = Math.round(val);
+}
+
+function drawTimeline(timeline) {
+  const canvas = document.getElementById('timeline-canvas');
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.parentElement.clientWidth - 48;
+  const H = 80;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  const min = Math.min(...timeline);
+  const max = Math.max(...timeline);
+  const range = max - min || 1;
+  const n = timeline.length;
+
+  // gradient fill
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, 'rgba(0,229,160,0.3)');
+  grad.addColorStop(1, 'rgba(0,229,160,0.0)');
+
+  ctx.beginPath();
+  timeline.forEach((v, i) => {
+    const x = (i / (n - 1)) * W;
+    const y = H - 8 - ((v - min) / range) * (H - 16);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  // close fill
+  ctx.lineTo(W, H);
+  ctx.lineTo(0, H);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // line
+  ctx.beginPath();
+  timeline.forEach((v, i) => {
+    const x = (i / (n - 1)) * W;
+    const y = H - 8 - ((v - min) / range) * (H - 16);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = '#00e5a0';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+// Stream Claude text
+async function streamAnalysis(text, scores) {
+  const analysisEl = document.getElementById('analysis-text');
+  const cursor = document.createElement('span');
+  cursor.className = 'cursor';
+  analysisEl.innerHTML = '';
+  analysisEl.appendChild(cursor);
+
+  const fullText = await callClaude(text, scores);
+  cursor.remove();
+
+  // Typewriter effect
+  let i = 0;
+  analysisEl.textContent = '';
+  const cursor2 = document.createElement('span');
+  cursor2.className = 'cursor';
+  analysisEl.appendChild(cursor2);
+
+  const speed = Math.max(8, Math.min(20, Math.round(fullText.length / 200)));
+  function type() {
+    if (i < fullText.length) {
+      const chunk = fullText.slice(i, i + speed);
+      cursor2.insertAdjacentText('beforebegin', chunk);
+      i += speed;
+      setTimeout(type, 18);
+    } else {
+      cursor2.remove();
+    }
+  }
+  type();
+}
+
+// ── MAIN RUN ─────────────────────────────────────────────────────────────
+async function runAnalysis() {
+  const text = textarea.value.trim();
+  if (text.length < 10) {
+    showError('Please enter at least 10 characters of text.');
+    return;
+  }
+
+  clearError();
+  setBtn(true, 'Analyzing…');
+  document.getElementById('results').classList.remove('visible');
+  document.getElementById('analysis-text').textContent = '';
+
+  try {
+    // Step 1: warmup
+    setProgress(10, 'Connecting to TRIBE v2');
+    await warmupModel();
+    await pollStatus();
+
+    // Step 2: Tribe
+    setProgress(30, 'Running brain encoding model');
+    const scores = await callTribe(text);
+    setProgress(60, 'Brain activation mapped');
+
+    // Render scores immediately
+    document.getElementById('results').classList.add('visible');
+    renderScores(scores);
+
+    // Step 3: Claude
+    setProgress(75, 'Generating manipulation analysis');
+    const analysisEl = document.getElementById('analysis-text');
+    analysisEl.innerHTML = '<span class="cursor"></span>';
+    const fullText = await callClaude(text, scores);
+
+    setProgress(95, 'Rendering');
+    analysisEl.innerHTML = '';
+    // typewriter
+    let i = 0;
+    const cursor = document.createElement('span');
+    cursor.className = 'cursor';
+    analysisEl.appendChild(cursor);
+    const speed = Math.max(6, Math.min(16, Math.round(fullText.length / 200)));
+    function type() {
+      if (i < fullText.length) {
+        cursor.insertAdjacentText('beforebegin', fullText.slice(i, i + speed));
+        i += speed;
+        setTimeout(type, 16);
+      } else {
+        cursor.remove();
+        setProgress(100, 'Complete');
+        setTimeout(hideProgress, 800);
+      }
+    }
+    type();
+
+    setBtn(false, 'Analyze text');
+
+  } catch(err) {
+    hideProgress();
+    setBtn(false, 'Analyze text');
+    showError(err.message);
+  }
+}
+
+// Allow Cmd/Ctrl+Enter to submit
+textarea.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') runAnalysis();
+});
+
+// Auto-open config if no key stored
+window.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('keys-details').open = true;
+  // Try to ping the HF space health endpoint quietly
+  setTimeout(() => {
+    pollStatus();
+    warmupModel();
+  }, 500);
+});
+</script>
+</body>
+</html>
